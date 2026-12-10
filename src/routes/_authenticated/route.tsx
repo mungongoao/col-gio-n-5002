@@ -1,6 +1,7 @@
 import { createFileRoute, Link, Outlet, redirect, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { SiteFooter } from "@/components/site-footer";
 import { useMe, useInstituicao, NOMES_PAPEL } from "@/lib/dados";
 import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
@@ -63,7 +64,7 @@ function Layout() {
 
   const links = [
     { to: "/painel", label: "Painel", icon: LayoutDashboard, show: !me.isEncarregado },
-    { to: "/perfil", label: "O meu perfil", icon: UserCircle, show: true },
+    { to: "/perfil", label: "Meu Perfil", icon: UserCircle, show: true },
     { to: "/aproveitamento", label: "Aproveitamento", icon: TrendingUp, show: me.isEncarregado },
     { to: "/configuracoes", label: "Instituição", icon: Settings, show: me.isAdmin },
     { to: "/disciplinas", label: "Disciplinas", icon: BookOpen, show: me.isStaff },
@@ -128,6 +129,7 @@ function Layout() {
           <div className="flex flex-wrap items-center gap-2"><TeacherUsageTimer /><span className="shrink-0 rounded-full bg-background px-3 py-1 text-xs font-semibold text-primary sm:text-sm">Ano lectivo {inst?.ano_lectivo}</span></div>
         </header>
         <div className="p-3 sm:p-6"><Outlet /></div>
+              <SiteFooter />
       </main>
     </div>
   );
