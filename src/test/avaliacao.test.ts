@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rotuloResultado, mediaTrimestral, resumoDisciplina, resultadoFinal, escalaMax, notaMinima, cicloDe, nomeClasse, type Nota } from "@/lib/avaliacao";
+import { rotuloAprovacao, rotuloResultado, mediaTrimestral, resumoDisciplina, resultadoFinal, escalaMax, notaMinima, cicloDe, nomeClasse, type Nota } from "@/lib/avaliacao";
 
 const nota = (trimestre: number, mac: number | null, npt: number | null, exame: number | null = null): Nota => ({
   trimestre, mac, npt, qualitativo: null, exame_escrito: exame, exame_oral: null, faltas: 0,
@@ -73,6 +73,12 @@ describe("Ensino de Jovens Adultos", () => {
 
 
 describe("rótulos de resultado", () => {
+  it("mostra Aprova nas classes normais e Apto nas classes especiais", () => {
+    expect(rotuloAprovacao("7", true)).toBe("Aprova");
+    expect(rotuloAprovacao("7", false)).toBe("Não Aprova");
+    expect(rotuloAprovacao("EJA2", true)).toBe("Apto");
+    expect(rotuloAprovacao("6", true)).toBe("Apto");
+  });
   it("usa Apto na Iniciação, 6.ª, 9.ª e EJA II", () => {
     expect(rotuloResultado("INIC", true)).toBe("Apto");
     expect(rotuloResultado("6", true)).toBe("Apto");
