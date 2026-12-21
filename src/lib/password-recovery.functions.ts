@@ -100,14 +100,57 @@ export const aprovarRecuperacaoAssistida = createServerFn({ method: "POST" })
       .maybeSingle();
     if (claimError || !claimed) throw new Error("Este pedido já foi tratado por outro ADM.");
 
-    const { error: authError } = await supabaseAdmin.auth.admin.updateUserById(
+    const { data: updatedAuth, error: authError } = await supabaseAdmin.auth.admin.updateUserById(
       pedido.user_id,
       { password: temporaryPassword },
     );
-    if (authError) {
+    if (authError || !updatedAuth?.user || updatedAuth.user.id !== pedido.user_id) {
+      console.error("[password-recovery] Falha ao actualizar a conta Auth:", {
+        code: authError?.code,
+        message: authError?.message,
+        returnedUser: !!updatedAuth?.user,
+        userMatchesRequest: updatedAuth?.user?.id === pedido.user_id,
+      });
       await requests.update({ status: "PENDENTE", handled_at: null, handled_by: null }).eq("id", pedido.id);
-      throw new Error("Não foi possível gerar a palavra-passe temporária.");
+      throw new Error("Não foi possível actualizar a conta de autenticação. O pedido continua pendente.");
     }
+
+    // Verificar imediatamente a senha recém-definida pelo mesmo método que o utilizador usará.
+    // A sessão de teste é descartada e nunca é devolvida ao navegador.
+    const authUrl = process.env["SUPABASE_URL"];
+    const publishableKey = process.env["SUPABASE_PUBLISHABLE_KEY"];
+    const authPhone = updatedAuth.user.phone;
+    if (!authUrl || !publishableKey || !authPhone || !updatedAuth.user.phone_confirmed_at) {
+      console.error("[password-recovery] Não foi possível validar a senha temporária:", {
+        hasUrl: !!authUrl,
+        hasPublishableKey: !!publishableKey,
+        hasPhone: !!authPhone,
+        phoneConfirmed: !!updatedAuth.user.phone_confirmed_at,
+        updatedAt: updatedAuth.user.updated_at,
+      });
+      await requests.update({ status: "PENDENTE", handled_at: null, handled_by: null }).eq("id", pedido.id);
+      throw new Error("A senha foi actualizada, mas não foi possível validar o acesso por telefone. O pedido continua pendente.");
+    }
+    const { createClient } = await import("@supabase/supabase-js");
+    const verifier = createClient(authUrl, publishableKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+    const { data: verifiedLogin, error: verificationError } = await verifier.auth.signInWithPassword({
+      phone: authPhone,
+      password: temporaryPassword,
+    });
+    if (verificationError || !verifiedLogin.session) {
+      console.error("[password-recovery] A senha temporária não passou na validação de login:", {
+        code: verificationError?.code,
+        message: verificationError?.message,
+        status: verificationError?.status,
+        phoneConfirmed: !!updatedAuth.user.phone_confirmed_at,
+        updatedAt: updatedAuth.user.updated_at,
+      });
+      await requests.update({ status: "PENDENTE", handled_at: null, handled_by: null }).eq("id", pedido.id);
+      throw new Error("A senha foi actualizada, mas o teste de autenticação falhou. O pedido continua pendente; contacte o suporte.");
+    }
+    await verifier.auth.signOut();
 
     // O trigger de Auth limpa esta marca após a alteração da palavra-passe;
     // activamo-la depois da actualização para exigir a troca no primeiro acesso.
