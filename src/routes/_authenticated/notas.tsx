@@ -201,6 +201,9 @@ function Notas() {
         } else {
           setEstadoOffline("online");
         }
+      } catch (error) {
+        setEstadoOffline("erro");
+        toast.error(error instanceof Error ? error.message : "Falha inesperada ao sincronizar notas.");
       } finally {
         sincronizacaoEmCurso.current = false;
       }
@@ -220,7 +223,7 @@ function Notas() {
       window.removeEventListener("offline", ficouOffline);
       document.removeEventListener("visibilitychange", aoFicarVisivel);
     };
-  }, [me?.id, me?.isProfessor, me?.isStaff, classe, qc]);
+  }, [me?.id, me?.isProfessor, me?.isStaff, classe, qc, chaveReservaOffline]);
   useEffect(() => {
     const m: Record<number, Linha> = {};
     for (const a of visiveis) {
@@ -252,7 +255,11 @@ function Notas() {
       local_deadline_at: new Date(row.issued_at).getTime() + Number(row.reserved_seconds) * 1000,
     };
     if (!chaveReservaOffline) return;
-    await guardarDadosOffline(chaveReservaOffline, reserva);
+    try {
+      await guardarDadosOffline(chaveReservaOffline, reserva);
+    } catch (storageError) {
+      return void toast.error(storageError instanceof Error ? storageError.message : "Não foi possível guardar a autorização neste dispositivo.");
+    }
     setReservaOffline(reserva);
     window.dispatchEvent(new Event("teacher-offline-lease-reserved"));
     toast.success(`Reserva emitida: ${Math.floor(reserva.reserved_seconds / 3600)}h ${Math.floor((reserva.reserved_seconds % 3600) / 60)}min. O saldo foi descontado integralmente.`);
