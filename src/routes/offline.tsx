@@ -19,13 +19,19 @@ function OfflinePage() {
         <WifiOff className="mx-auto mb-4 h-12 w-12 text-muted-foreground" />
         <h1 className="text-2xl font-semibold">Está sem ligação à internet</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          Para proteger os dados dos alunos, não é possível iniciar uma sessão nova sem ligação.
-          Se já tinha iniciado sessão neste dispositivo e a sua sessão ainda estiver válida,
-          poderá continuar temporariamente no lançamento de notas com os dados previamente sincronizados.
+          Não é possível iniciar uma sessão nova, validar uma conta ou recuperar uma palavra-passe
+          sem ligação à internet. Se o sistema já estava aberto quando a ligação caiu, poderá
+          continuar a consultar os dados que já tinham sido carregados neste dispositivo.
         </p>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          As notas guardadas sem internet ficam neste dispositivo e só serão aceites depois de
-          a escola restabelecer a ligação e o servidor validar novamente as suas permissões.
+          Os perfis administrativos podem guardar rascunhos de notas localmente quando a página
+          já está aberta e os dados necessários foram carregados. Os professores ainda precisam
+          de validação online do tempo de acesso antes de guardar notas.
+        </p>
+        <p className="mt-3 text-sm leading-6 text-muted-foreground">
+          Os rascunhos ficam apenas neste dispositivo. Quando a ligação regressar, o servidor
+          voltará a validar as permissões antes de aceitar a sincronização. Não limpe os dados
+          do navegador enquanto existirem notas pendentes.
         </p>
         <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
           <Button onClick={() => window.location.reload()}>
