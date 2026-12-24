@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TurmaSelect } from "@/components/turma-select";
 import { ClasseSelect, PageTitle } from "@/components/escola";
+import { guardarNotasPendentes, guardarCacheNotas, lerCacheNotas, listarNotasPendentes, sincronizarFilaNotas, type NotaPendente } from "@/lib/offline-notas";
 
 export const Route = createFileRoute("/_authenticated/notas")({
   head: () => ({ meta: [{ title: "Lançar Notas — Gestão Pedagógica" }, { name: "description", content: "Lançamento de notas por disciplina." }] }),
@@ -38,6 +39,16 @@ function Notas() {
   });
   const qc = useQueryClient();
   const [linhas, setLinhas] = useState<Record<number, Linha>>({});
+  const [notasOffline, setNotasOffline] = useState<NotaPendente[]>([]);
+  const [estadoOffline, setEstadoOffline] = useState<"online" | "offline" | "pendente" | "erro">(
+    typeof navigator !== "undefined" && !navigator.onLine ? "offline" : "online",
+  );
+  const notasDisponiveis = useMemo(() => {
+    const mapa = new Map<string, any>();
+    for (const n of notas ?? []) mapa.set(`${n.student_id}:${n.subject_id}:${n.trimestre}`, n);
+    for (const n of notasOffline) mapa.set(`${n.student_id}:${n.subject_id}:${n.trimestre}`, n);
+    return [...mapa.values()];
+  }, [notas, notasOffline]);
 
   const permitidas = useMemo(
     () => (disciplinas ?? []).filter((d) => me?.isStaff || me?.isCoordenador || atrib?.some((a) => a.subject_id === d.id)),
@@ -58,16 +69,73 @@ function Notas() {
   const podeLancarNotas = !!me && (me.isStaff || me.isProfessor);
 
   useEffect(() => { setDisc(""); }, [classe]);
+
+  // Recupera notas guardadas neste dispositivo e mantém uma cópia local das notas já carregadas.
+  useEffect(() => {
+    if (!me?.id) return;
+    let activo = true;
+    void (async () => {
+      try {
+        const [cache, pendentes] = await Promise.all([
+          lerCacheNotas(me.id, classe),
+          listarNotasPendentes(me.id, classe),
+        ]);
+        if (activo) setNotasOffline([...cache, ...pendentes]);
+      } catch (error) {
+        console.warn("Não foi possível ler notas offline:", error);
+      }
+    })();
+    return () => { activo = false; };
+  }, [me?.id, classe]);
+
+  useEffect(() => {
+    if (!me?.id || !notas?.length) return;
+    void guardarCacheNotas(me.id, classe, notas as NotaPendente[]).catch((error) =>
+      console.warn("Não foi possível actualizar a cópia local das notas:", error),
+    );
+  }, [me?.id, classe, notas]);
+
+  useEffect(() => {
+    if (!me?.id) return;
+    const sincronizar = async () => {
+      if (!navigator.onLine) { setEstadoOffline("offline"); return; }
+      const resultado = await sincronizarFilaNotas(me.id, async (rows) => {
+        const { error } = await supabase.from("grades").upsert(rows, { onConflict: "student_id,subject_id,trimestre" });
+        return { error };
+      });
+      if (resultado.erro) {
+        setEstadoOffline("erro");
+        return;
+      }
+      if (resultado.sincronizadas > 0) {
+        setEstadoOffline("online");
+        toast.success(`${resultado.sincronizadas} conjunto(s) de notas sincronizado(s).`);
+        qc.invalidateQueries({ queryKey: ["notas", classe] });
+        const [cache, pendentes] = await Promise.all([
+          lerCacheNotas(me.id, classe),
+          listarNotasPendentes(me.id, classe),
+        ]);
+        setNotasOffline([...cache, ...pendentes]);
+      } else {
+        setEstadoOffline("online");
+      }
+    };
+    const aoVoltar = () => { void sincronizar(); };
+    window.addEventListener("online", aoVoltar);
+    if (navigator.onLine) void sincronizar();
+    else setEstadoOffline("offline");
+    return () => window.removeEventListener("online", aoVoltar);
+  }, [me?.id, classe, qc]);
   useEffect(() => {
     const m: Record<number, Linha> = {};
     for (const a of visiveis) {
-      const n = notas?.find((x) => x.student_id === a.id && x.subject_id === disc && x.trimestre === Number(tri));
+      const n = notasDisponiveis.find((x) => x.student_id === a.id && x.subject_id === disc && x.trimestre === Number(tri));
       m[a.id] = n
         ? { mac: n.mac?.toString() ?? "", npt: n.npt?.toString() ?? "", qualitativo: n.qualitativo ?? "", exame_escrito: n.exame_escrito?.toString() ?? "", exame_oral: n.exame_oral?.toString() ?? "", faltas: String(n.faltas ?? 0) }
         : { ...vazia };
     }
     setLinhas(m);
-  }, [visiveis, notas, disc, tri]);
+  }, [visiveis, notasDisponiveis, disc, tri]);
 
   const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(",", ".")));
 
@@ -81,7 +149,7 @@ function Notas() {
         return void toast.error(`Nota inválida para ${a.nome}. Escala: 0 a ${max}.`);
       rows.push({
         student_id: a.id, subject_id: disciplina.id, trimestre: Number(tri),
-        mac: qual ? null : vals[0] ?? null, npt: qual ? null : isClasseExame(classe) && tri === "3" ? (notas?.find((n) => n.student_id === a.id && n.subject_id === disciplina.id && n.trimestre === Number(tri))?.npt ?? null) : vals[1] ?? null,
+        mac: qual ? null : vals[0] ?? null, npt: qual ? null : isClasseExame(classe) && tri === "3" ? (notasDisponiveis.find((n) => n.student_id === a.id && n.subject_id === disciplina.id && n.trimestre === Number(tri))?.npt ?? null) : vals[1] ?? null,
         qualitativo: qual ? l.qualitativo || null : null,
         exame_escrito: comExame ? vals[2] ?? null : null, exame_oral: oral ? vals[3] ?? null : null,
         faltas: me?.podeLancarFaltas ? Math.max(0, parseInt(l.faltas) || 0) : Number(notas?.find((n) => n.student_id === a.id && n.subject_id === disciplina.id && n.trimestre === Number(tri))?.faltas ?? 0),
@@ -89,6 +157,18 @@ function Notas() {
       });
     }
     if (!rows.length) return;
+    if (!navigator.onLine) {
+      try {
+        await guardarNotasPendentes(me!.id, classe, rows as NotaPendente[]);
+        await guardarCacheNotas(me!.id, classe, [...notasDisponiveis, ...rows] as NotaPendente[]);
+        setNotasOffline((actual) => [...actual, ...rows] as NotaPendente[]);
+        setEstadoOffline("pendente");
+        toast.success("Notas guardadas neste dispositivo. Aguardam sincronização com a escola.");
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Não foi possível guardar as notas neste dispositivo.");
+      }
+      return;
+    }
     const { error } = await supabase.from("grades").upsert(rows, { onConflict: "student_id,subject_id,trimestre" });
     if (error) return void toast.error("Não foi possível guardar: " + error.message);
     toast.success("Notas guardadas. Mini-pauta e pautas actualizadas.");
@@ -113,6 +193,12 @@ function Notas() {
         </Select>
         <Button onClick={guardar} disabled={!disciplina}>Salvar notas na pauta trimestral</Button>
       </PageTitle>
+      <p className="mb-3 text-sm text-muted-foreground" role="status">
+        {estadoOffline === "offline" ? "Sem ligação — pode guardar notas localmente se os dados desta turma já estiverem carregados." :
+          estadoOffline === "pendente" ? "Notas guardadas neste dispositivo; aguardam sincronização." :
+          estadoOffline === "erro" ? "A sincronização encontrou um erro. As notas continuam guardadas neste dispositivo." :
+          "Ligação disponível."}
+      </p>
       {notasLoading && <p className="mb-3 text-sm text-muted-foreground">A carregar todas as notas da classe…</p>}
       {notasError && <p role="alert" className="mb-3 rounded-md border border-destructive p-3 text-sm text-destructive">Não foi possível carregar todas as notas: {erroNotas instanceof Error ? erroNotas.message : "erro desconhecido"}. Actualize a página ou contacte o ADM.</p>}
       {!disciplina ? (
