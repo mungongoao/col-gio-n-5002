@@ -112,6 +112,9 @@ function Notas() {
     if (!me?.id) return;
     const sincronizar = async () => {
       if (!navigator.onLine) { setEstadoOffline("offline"); return; }
+      // Não enviar filas antigas de professores sem uma validação de tempo
+      // suportada pelo servidor. Mantém os registos locais intactos.
+      if (me.isProfessor && !me.isStaff) { setEstadoOffline("erro"); return; }
       const resultado = await sincronizarFilaNotas(me.id, async (rows) => {
         const { error } = await supabase.from("grades").upsert(rows as any, { onConflict: "student_id,subject_id,trimestre" });
         return { error };
