@@ -13,10 +13,22 @@ import {
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
-  beforeLoad: async () => {
+  beforeLoad: async ({ location }) => {
+    // Offline não cria uma sessão nova: só permite continuar uma sessão
+    // previamente iniciada, ainda dentro da validade do access token, e
+    // exclusivamente na página de lançamento de notas.
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      const { data } = await supabase.auth.getSession();
+      const sessaoValida = !!data.session?.user && !!data.session.expires_at &&
+        data.session.expires_at * 1000 > Date.now();
+      if (!sessaoValida || location.pathname !== "/notas") {
+        throw redirect({ to: "/offline" });
+      }
+      return { user: data.session!.user, modoOffline: true };
+    }
     const { data, error } = await supabase.auth.getUser();
     if (error || !data.user) throw redirect({ to: "/auth" });
-    return { user: data.user };
+    return { user: data.user, modoOffline: false };
   },
   component: Layout,
 });
