@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { guardarDadosOffline, lerDadosOffline } from "./offline-notas";
 import type { Nota } from "./avaliacao";
 
 export type Papel = "admin" | "pedagogico" | "coordenador" | "professor" | "encarregado";
@@ -22,8 +23,9 @@ export function useMe() {
         supabase.from("profiles").select("*").eq("id", u.user.id).maybeSingle(),
         supabase.from("user_roles").select("role").eq("user_id", u.user.id),
       ]);
+      if (!profile) throw new Error("Não foi possível validar o perfil no servidor.");
       const papeis = (roles ?? []).map((r) => r.role as Papel);
-      const aprovado = profile?.status === "APROVADO" && !profile?.deleted_at;
+      const aprovado = profile.status === "APROVADO" && !profile.deleted_at;
       const tem = (p: Papel) => aprovado && papeis.includes(p);
       return {
         id: u.user.id,
@@ -41,6 +43,9 @@ export function useMe() {
         isEncarregado: tem("encarregado"),
       };
     },
+    // O perfil e as funções são sempre confirmados online; não reutilizar
+    // permissões antigas como autorização offline.
+    retry: false,
   });
 }
 
@@ -74,11 +79,20 @@ export function useDisciplinas(classe?: string) {
   return useQuery({
     queryKey: ["disciplinas", classe ?? "all"],
     queryFn: async () => {
-      let q = supabase.from("subjects").select("*").order("extra").order("ordem").order("nome");
-      if (classe) q = q.eq("classe", classe);
-      const { data, error } = await q;
-      if (error) throw error;
-      return data as Disciplina[];
+      const chave = "disciplinas:" + (classe ?? "all");
+      try {
+        let q = supabase.from("subjects").select("*").order("extra").order("ordem").order("nome");
+        if (classe) q = q.eq("classe", classe);
+        const { data, error } = await q;
+        if (error) throw error;
+        const lista = (data ?? []) as Disciplina[];
+        await guardarDadosOffline(chave, lista);
+        return lista;
+      } catch (error) {
+        const cache = await lerDadosOffline<Disciplina[]>(chave);
+        if (cache) return cache.dados;
+        throw error;
+      }
     },
   });
 }
@@ -96,20 +110,28 @@ export function useAlunos(classe?: string) {
   return useQuery({
     queryKey: ["alunos", classe ?? "all"],
     queryFn: async () => {
-      let q = supabase.from("students").select("id,nome,genero,classe,turma,estado").is("deleted_at", null).order("nome");
-      if (classe) q = q.eq("classe", classe);
-      let { data, error } = await q;
-      // Compatibilidade com bases onde a migração do Lixo ainda não foi aplicada.
-      if (error) {
-        let fallback = supabase.from("students").select("id,nome,genero,classe,turma,estado").order("nome");
-        if (classe) fallback = fallback.eq("classe", classe);
-        const result = await fallback;
-        data = result.data;
-        error = result.error;
+      const chave = "alunos:" + (classe ?? "all");
+      try {
+        let q = supabase.from("students").select("id,nome,genero,classe,turma,estado").is("deleted_at", null).order("nome");
+        if (classe) q = q.eq("classe", classe);
+        let { data, error } = await q;
+        // Compatibilidade com bases onde a migração do Lixo ainda não foi aplicada.
+        if (error) {
+          let fallback = supabase.from("students").select("id,nome,genero,classe,turma,estado").order("nome");
+          if (classe) fallback = fallback.eq("classe", classe);
+          const result = await fallback;
+          data = result.data;
+          error = result.error;
+        }
+        if (error) throw error;
+        const lista = ((data ?? []) as Aluno[]).sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
+        await guardarDadosOffline(chave, lista);
+        return lista;
+      } catch (error) {
+        const cache = await lerDadosOffline<Aluno[]>(chave);
+        if (cache) return cache.dados;
+        throw error;
       }
-      if (error) throw error;
-      const lista = (data ?? []) as Aluno[];
-      return lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
     },
   });
 }
@@ -118,52 +140,56 @@ export type NotaRow = Nota & { id: string; student_id: number; subject_id: strin
 
 export function useNotasClasse(classe: string) {
   return useQuery({
-    // Versão nova da chave para descartar qualquer cache anterior que possa
-    // conter apenas a primeira página de notas.
     queryKey: ["notas", classe, "completo-v2"],
     enabled: !!classe,
     staleTime: 0,
     refetchOnMount: "always",
     queryFn: async () => {
-      // Também paginar os alunos: a API pode limitar qualquer SELECT,
-      // não apenas a tabela grades.
-      const alunosIds: number[] = [];
-      const tamanhoPaginaAlunos = 500;
-      for (let inicio = 0; ; inicio += tamanhoPaginaAlunos) {
-        const { data: pagina, error } = await supabase
-          .from("students")
-          .select("id")
-          .eq("classe", classe)
-          .order("id", { ascending: true })
-          .range(inicio, inicio + tamanhoPaginaAlunos - 1);
-        if (error) throw error;
-        const idsPagina = (pagina ?? []).map((a) => a.id);
-        alunosIds.push(...idsPagina);
-        if (idsPagina.length < tamanhoPaginaAlunos) break;
-      }
-      if (alunosIds.length === 0) return [] as NotaRow[];
-
-      // Dividir os IDs em grupos pequenos para evitar URLs demasiado grandes
-      // e paginar cada grupo até receber todos os registos.
-      const todasNotas: NotaRow[] = [];
-      const tamanhoGrupoAlunos = 100;
-      const tamanhoPaginaNotas = 500;
-      for (let grupoInicio = 0; grupoInicio < alunosIds.length; grupoInicio += tamanhoGrupoAlunos) {
-        const grupoIds = alunosIds.slice(grupoInicio, grupoInicio + tamanhoGrupoAlunos);
-        for (let inicio = 0; ; inicio += tamanhoPaginaNotas) {
+      const chave = "notas-servidor:" + classe;
+      try {
+        const alunosIds: number[] = [];
+        const tamanhoPaginaAlunos = 500;
+        for (let inicio = 0; ; inicio += tamanhoPaginaAlunos) {
           const { data: pagina, error } = await supabase
-            .from("grades")
-            .select("*")
-            .in("student_id", grupoIds)
+            .from("students")
+            .select("id")
+            .eq("classe", classe)
             .order("id", { ascending: true })
-            .range(inicio, inicio + tamanhoPaginaNotas - 1);
+            .range(inicio, inicio + tamanhoPaginaAlunos - 1);
           if (error) throw error;
-          const notasPagina = (pagina ?? []) as NotaRow[];
-          todasNotas.push(...notasPagina);
-          if (notasPagina.length < tamanhoPaginaNotas) break;
+          const idsPagina = (pagina ?? []).map((a) => a.id);
+          alunosIds.push(...idsPagina);
+          if (idsPagina.length < tamanhoPaginaAlunos) break;
         }
+        if (alunosIds.length === 0) {
+          await guardarDadosOffline(chave, []);
+          return [] as NotaRow[];
+        }
+        const todasNotas: NotaRow[] = [];
+        const tamanhoGrupoAlunos = 100;
+        const tamanhoPaginaNotas = 500;
+        for (let grupoInicio = 0; grupoInicio < alunosIds.length; grupoInicio += tamanhoGrupoAlunos) {
+          const grupoIds = alunosIds.slice(grupoInicio, grupoInicio + tamanhoGrupoAlunos);
+          for (let inicio = 0; ; inicio += tamanhoPaginaNotas) {
+            const { data: pagina, error } = await supabase
+              .from("grades")
+              .select("*")
+              .in("student_id", grupoIds)
+              .order("id", { ascending: true })
+              .range(inicio, inicio + tamanhoPaginaNotas - 1);
+            if (error) throw error;
+            const notasPagina = (pagina ?? []) as NotaRow[];
+            todasNotas.push(...notasPagina);
+            if (notasPagina.length < tamanhoPaginaNotas) break;
+          }
+        }
+        await guardarDadosOffline(chave, todasNotas);
+        return todasNotas;
+      } catch (error) {
+        const cache = await lerDadosOffline<NotaRow[]>(chave);
+        if (cache) return cache.dados;
+        throw error;
       }
-      return todasNotas;
     },
   });
 }
