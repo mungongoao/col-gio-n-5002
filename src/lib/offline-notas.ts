@@ -127,3 +127,15 @@ export async function sincronizarFilaNotas(
   }
   return { sincronizadas, pendentes: 0 };
 }
+
+
+/** Remove um dado local, por exemplo uma autorização offline já sincronizada. */
+export async function eliminarDadosOffline(chave: string): Promise<void> {
+  await executar(STORE_DADOS, "readwrite", (store) => store.delete(chave));
+}
+
+/** Número de operações pendentes de um utilizador, independentemente da classe. */
+export async function contarOperacoesPendentes(userId: string): Promise<number> {
+  const items = await executar<OperacaoPendente[]>(STORE_FILA, "readonly", (store) => store.getAll());
+  return items.filter((item) => item.user_id === userId).length;
+}
