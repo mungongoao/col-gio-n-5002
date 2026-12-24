@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TurmaSelect } from "@/components/turma-select";
 import { ClasseSelect, PageTitle } from "@/components/escola";
-import { guardarNotasPendentes, guardarCacheNotas, lerCacheNotas, listarNotasPendentes, sincronizarFilaNotas, type NotaPendente } from "@/lib/offline-notas";
+import { guardarNotasPendentes, guardarCacheNotas, lerCacheNotas, listarNotasPendentes, sincronizarFilaNotas, guardarDadosOffline, lerDadosOffline, type NotaPendente } from "@/lib/offline-notas";
 
 export const Route = createFileRoute("/_authenticated/notas")({
   head: () => ({ meta: [{ title: "Lançar Notas — Gestão Pedagógica" }, { name: "description", content: "Lançamento de notas por disciplina." }] }),
@@ -35,7 +35,20 @@ function Notas() {
   const { data: atrib } = useQuery({
     queryKey: ["atribuicoes", me?.id],
     enabled: !!me && !me.isStaff && !me.isCoordenador,
-    queryFn: async () => (await supabase.from("teacher_assignments").select("subject_id,turmas").eq("user_id", me?.id ?? "")).data ?? [],
+    queryFn: async () => {
+      const chave = "atribuicoes:" + (me?.id ?? "");
+      try {
+        const { data, error } = await supabase.from("teacher_assignments").select("subject_id,turmas").eq("user_id", me?.id ?? "");
+        if (error) throw error;
+        const lista = data ?? [];
+        await guardarDadosOffline(chave, lista);
+        return lista;
+      } catch (error) {
+        const cache = await lerDadosOffline<Array<{ subject_id: string; turmas: string[] | null }>>(chave);
+        if (cache) return cache.dados;
+        throw error;
+      }
+    },
   });
   const qc = useQueryClient();
   const [linhas, setLinhas] = useState<Record<number, Linha>>({});
