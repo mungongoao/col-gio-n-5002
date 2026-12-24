@@ -112,9 +112,17 @@ function Notas() {
     if (!me?.id) return;
     const sincronizar = async () => {
       if (!navigator.onLine) { setEstadoOffline("offline"); return; }
-      // Não enviar filas antigas de professores sem uma validação de tempo
-      // suportada pelo servidor. Mantém os registos locais intactos.
-      if (me.isProfessor && !me.isStaff) { setEstadoOffline("erro"); return; }
+      // Ao regressar a ligação, o professor tem de abrir uma sessão válida
+      // no servidor antes de sincronizar. O trigger de grades valida novamente
+      // autorização, credenciação e tempo em cada gravação.
+      if (me.isProfessor && !me.isStaff) {
+        const { error: acessoError } = await (supabase as any).rpc("teacher_usage_start");
+        if (acessoError) {
+          setEstadoOffline("erro");
+          toast.error("As notas continuam guardadas neste dispositivo. Não foi possível validar o tempo de acesso: " + acessoError.message);
+          return;
+        }
+      }
       const resultado = await sincronizarFilaNotas(me.id, async (rows) => {
         const { error } = await supabase.from("grades").upsert(rows as any, { onConflict: "student_id,subject_id,trimestre" });
         return { error };
@@ -162,9 +170,6 @@ function Notas() {
 
   async function guardar() {
     if (!disciplina) return;
-    if (!navigator.onLine && me?.isProfessor && !me.isStaff) {
-      return void toast.error("O lançamento offline para professores ainda não está autorizado: é necessário preservar a validação do tempo de acesso.");
-    }
     const rows = [];
     for (const a of alunosFiltrados) {
       const l = linhas[a.id] ?? vazia;
@@ -215,10 +220,10 @@ function Notas() {
           <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
           <SelectContent>{["1", "2", "3"].map((t) => <SelectItem key={t} value={t}>{t}º Trimestre</SelectItem>)}</SelectContent>
         </Select>
-        <Button onClick={guardar} disabled={!disciplina || (!navigator.onLine && !!me?.isProfessor && !me.isStaff)}>Salvar notas na pauta trimestral</Button>
+        <Button onClick={guardar} disabled={!disciplina}>Salvar notas na pauta trimestral</Button>
       </PageTitle>
       <p className="mb-3 text-sm text-muted-foreground" role="status">
-        {estadoOffline === "offline" ? (me?.isProfessor && !me.isStaff ? "Sem ligação — lançamento offline temporariamente bloqueado para preservar o limite de tempo do professor." : "Sem ligação — pode guardar rascunhos locais com os dados previamente carregados. O servidor validará as permissões ao sincronizar.") :
+        {estadoOffline === "offline" ? "Sem ligação — pode continuar a preparar e guardar notas neste dispositivo. Os professores terão de validar o tempo de acesso no servidor quando a ligação regressar, antes da sincronização." :
           estadoOffline === "pendente" ? "Notas guardadas neste dispositivo; aguardam sincronização." :
           estadoOffline === "erro" ? "A sincronização encontrou um erro. As notas continuam guardadas neste dispositivo." :
           "Ligação disponível."}
