@@ -17,33 +17,9 @@ export function useMe() {
   return useQuery({
     queryKey: ["me"],
     queryFn: async () => {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const userId = sessionData.session?.user?.id;
-      if (!userId) return null;
-
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
-        const cache = await lerDadosOffline<{
-          profile: { nome?: string; status: string; deleted_at: string | null };
-          papeis: Papel[];
-        }>("perfil-acesso:" + userId);
-        const tokenValido = !!sessionData.session?.expires_at &&
-          sessionData.session.expires_at * 1000 > Date.now();
-        // Offline só permite continuação de uma conta de professor aprovada.
-        // Staff/coordenador e encarregado não recebem permissões offline.
-        if (!cache || !tokenValido || cache.dados.profile.status !== "APROVADO" ||
-            cache.dados.profile.deleted_at || !cache.dados.papeis.includes("professor")) return null;
-        const profile = cache.dados.profile;
-        return {
-          id: userId, profile, papeis: ["professor"] as Papel[], aprovado: true,
-          isAdmin: false, isPedagogico: false, isStaff: false,
-          podeImprimirBoletim: false, podeLancarFaltas: false,
-          isProfessor: true, isCoordenador: false, podeExportarDocumentos: false,
-          isEncarregado: false,
-        };
-      }
-
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError || !authData.user) throw authError ?? new Error("Sessão não validada.");
+      const userId = authData.user.id;
       const [{ data: profile, error: profileError }, { data: roles, error: rolesError }] = await Promise.all([
         supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
         supabase.from("user_roles").select("role").eq("user_id", userId),
@@ -53,6 +29,8 @@ export function useMe() {
       if (!profile) throw new Error("Não foi possível validar o perfil no servidor.");
       const papeis = (roles ?? []).map((r) => r.role as Papel);
       const aprovado = profile.status === "APROVADO" && !profile.deleted_at;
+      // Mantém apenas um registo informativo para auditoria local; nunca é
+      // reutilizado para conceder permissões sem validação do servidor.
       await guardarDadosOffline("perfil-acesso:" + userId, {
         profile: { nome: profile.nome, status: profile.status, deleted_at: profile.deleted_at ?? null },
         papeis: papeis.filter((p) => p === "professor"),
