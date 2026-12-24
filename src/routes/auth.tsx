@@ -43,6 +43,13 @@ function normalizarTelefone(valor: string) {
 function AuthPage() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
+  const [online, setOnline] = useState(typeof navigator === "undefined" || navigator.onLine);
+  useEffect(() => {
+    const actualizar = () => setOnline(navigator.onLine);
+    window.addEventListener("online", actualizar);
+    window.addEventListener("offline", actualizar);
+    return () => { window.removeEventListener("online", actualizar); window.removeEventListener("offline", actualizar); };
+  }, []);
   const [email, setEmail] = useState("");
   const [identificador, setIdentificador] = useState("");
   const [senha, setSenha] = useState("");
@@ -72,6 +79,7 @@ function AuthPage() {
 
   async function recuperarConta(e: React.FormEvent) {
     e.preventDefault();
+    if (!online) return void toast.error("Sem internet. A recuperação exige ligação para validação segura.");
     if (loading) return;
     setLoading(true);
     try {
@@ -88,6 +96,7 @@ function AuthPage() {
 
   async function entrar(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!online) return void toast.error("Não é possível iniciar uma sessão nova sem internet. Tente novamente quando houver ligação.");
     if (loading) return;
     setLoading(true);
     try {
@@ -120,6 +129,7 @@ function AuthPage() {
 
   async function registar(e: React.FormEvent) {
     e.preventDefault();
+    if (!online) return void toast.error("O registo de contas exige ligação à internet.");
     const p = registoSchema.safeParse({ nome, email, telefone, senha });
     if (!p.success) return void toast.error(p.error.issues[0]?.message);
     setLoading(true);
@@ -160,6 +170,7 @@ function AuthPage() {
           <CardTitle className="text-center text-2xl">{recuperar ? "Recuperar Palavra-passe" : aba === "registar" ? "Cadastrar" : "Iniciar Sessão"}</CardTitle>
         </CardHeader>
         <CardContent>
+          {!online && <p role="status" className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">Sem ligação à internet. Não é possível iniciar sessão, criar conta ou recuperar palavra-passe neste momento. Uma sessão anterior válida poderá continuar apenas no lançamento de notas.</p>}
           {recuperar ? <form onSubmit={recuperarConta} className="space-y-4">
             <div>
               <Label htmlFor="recovery-account-code">Identificador único (ID)</Label>
@@ -182,7 +193,7 @@ function AuthPage() {
               <p className="mt-1 text-xs text-muted-foreground">Não precisa de informar email nem telefone. Utilize o ID da sua conta.</p>
             </div>
             {enviado && <p className="text-sm text-muted-foreground">O pedido foi registado, caso o ID corresponda a uma conta. Aguarde a comprovação e aprovação do ADM. Depois receberá uma palavra-passe temporária.</p>}
-            {!enviado && <Button className="w-full" disabled={loading}>Solicitar recuperação</Button>}
+            {!enviado && <Button className="w-full" disabled={loading || !online}>Solicitar recuperação</Button>}
             {enviado && <Button type="button" variant="outline" className="w-full" disabled={loading} onClick={() => { setEnviado(false); setCodigoRecuperacao(""); }}>Voltar a solicitar</Button>}
             <Button type="button" variant="ghost" className="w-full" onClick={() => { setRecuperar(false); setEnviado(false); }}>Voltar</Button>
           </form> : <Tabs value={aba} onValueChange={setAba}>
@@ -194,7 +205,7 @@ function AuthPage() {
               <form onSubmit={entrar} className="mt-4 space-y-4">
                 <div><Label>Telefone, email ou identificador</Label><Input id="login-identifier" name="identifier" type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required placeholder="Telefone, email ou ID-..." value={identificador} onChange={(e) => setIdentificador(e.target.value)} /></div>
                 <div><Label>Palavra-passe</Label><div className="relative"><Input id="login-password" name="password" type={mostrar ? "text" : "password"} autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required value={senha} onChange={(e) => setSenha(e.target.value)} className="pr-12" /><Button type="button" size="icon" variant="ghost" className="absolute right-0 top-0" aria-label={mostrar ? "Ocultar palavra-passe" : "Mostrar palavra-passe"} onClick={() => setMostrar(!mostrar)}>{mostrar ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</Button></div></div>
-                <Button className="w-full" disabled={loading}>Entrar</Button>
+                <Button className="w-full" disabled={loading || !online}>Entrar</Button>
                 <Button type="button" variant="link" className="w-full" onClick={() => setRecuperar(true)}>Esqueci a palavra-passe</Button>
               </form>
             </TabsContent>
@@ -216,7 +227,7 @@ function AuthPage() {
                     </SelectContent>
                   </Select>
                 </div>
-                <Button className="w-full" disabled={loading}>Criar conta</Button>
+                <Button className="w-full" disabled={loading || !online}>Criar conta</Button>
                 <p className="text-center text-xs text-muted-foreground">O primeiro utilizador cadastrado recebe automaticamente acesso de ADM. Todos os cadastros seguintes ficam pendentes até serem credenciados.</p>
               </form>
             </TabsContent>
