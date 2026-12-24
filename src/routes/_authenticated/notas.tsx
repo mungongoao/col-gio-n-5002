@@ -207,7 +207,7 @@ function Notas() {
         <Button onClick={guardar} disabled={!disciplina}>Salvar notas na pauta trimestral</Button>
       </PageTitle>
       <p className="mb-3 text-sm text-muted-foreground" role="status">
-        {estadoOffline === "offline" ? "Sem ligação — pode guardar notas localmente se os dados desta turma já estiverem carregados." :
+        {estadoOffline === "offline" ? "Sem ligação — pode guardar notas localmente se os dados desta turma já estiverem carregados. As atribuições em cache podem estar desactualizadas; o servidor validará as permissões ao sincronizar." :
           estadoOffline === "pendente" ? "Notas guardadas neste dispositivo; aguardam sincronização." :
           estadoOffline === "erro" ? "A sincronização encontrou um erro. As notas continuam guardadas neste dispositivo." :
           "Ligação disponível."}
