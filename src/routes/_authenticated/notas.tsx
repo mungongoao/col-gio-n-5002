@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -53,6 +53,7 @@ function Notas() {
   const qc = useQueryClient();
   const [linhas, setLinhas] = useState<Record<number, Linha>>({});
   const [notasOffline, setNotasOffline] = useState<NotaPendente[]>([]);
+  const sincronizacaoEmCurso = useRef(false);
   const [estadoOffline, setEstadoOffline] = useState<"online" | "offline" | "pendente" | "erro">(
     typeof navigator !== "undefined" && !navigator.onLine ? "offline" : "online",
   );
@@ -111,39 +112,45 @@ function Notas() {
   useEffect(() => {
     if (!me?.id) return;
     const sincronizar = async () => {
-      if (!navigator.onLine) { setEstadoOffline("offline"); return; }
-      // Não iniciar o contador nem sincronizar enquanto a aplicação está em segundo plano.
-      if (document.visibilityState !== "visible") { setEstadoOffline("pendente"); return; }
-      // Ao regressar a ligação, o professor tem de abrir uma sessão válida
-      // no servidor antes de sincronizar. O trigger de grades valida novamente
-      // autorização, credenciação e tempo em cada gravação.
-      if (me.isProfessor && !me.isStaff) {
-        const { error: acessoError } = await (supabase as any).rpc("teacher_usage_start");
-        if (acessoError) {
+      if (sincronizacaoEmCurso.current) return;
+      sincronizacaoEmCurso.current = true;
+      try {
+        if (!navigator.onLine) { setEstadoOffline("offline"); return; }
+        // Não iniciar o contador nem sincronizar enquanto a aplicação está em segundo plano.
+        if (document.visibilityState !== "visible") { setEstadoOffline("pendente"); return; }
+        // Ao regressar a ligação, o professor tem de abrir uma sessão válida
+        // no servidor antes de sincronizar. O trigger de grades valida novamente
+        // autorização, credenciação e tempo em cada gravação.
+        if (me.isProfessor && !me.isStaff) {
+          const { error: acessoError } = await (supabase as any).rpc("teacher_usage_start");
+          if (acessoError) {
+            setEstadoOffline("erro");
+            toast.error("As notas continuam guardadas neste dispositivo. Não foi possível validar o tempo de acesso: " + acessoError.message);
+            return;
+          }
+        }
+        const resultado = await sincronizarFilaNotas(me.id, async (rows) => {
+          const { error } = await supabase.from("grades").upsert(rows as any, { onConflict: "student_id,subject_id,trimestre" });
+          return { error };
+        });
+        if (resultado.erro) {
           setEstadoOffline("erro");
-          toast.error("As notas continuam guardadas neste dispositivo. Não foi possível validar o tempo de acesso: " + acessoError.message);
           return;
         }
-      }
-      const resultado = await sincronizarFilaNotas(me.id, async (rows) => {
-        const { error } = await supabase.from("grades").upsert(rows as any, { onConflict: "student_id,subject_id,trimestre" });
-        return { error };
-      });
-      if (resultado.erro) {
-        setEstadoOffline("erro");
-        return;
-      }
-      if (resultado.sincronizadas > 0) {
-        setEstadoOffline("online");
-        toast.success(`${resultado.sincronizadas} conjunto(s) de notas sincronizado(s).`);
-        qc.invalidateQueries({ queryKey: ["notas", classe] });
-        const [cache, pendentes] = await Promise.all([
-          lerCacheNotas(me.id, classe),
-          listarNotasPendentes(me.id, classe),
-        ]);
-        setNotasOffline([...cache, ...pendentes]);
-      } else {
-        setEstadoOffline("online");
+        if (resultado.sincronizadas > 0) {
+          setEstadoOffline("online");
+          toast.success(`${resultado.sincronizadas} conjunto(s) de notas sincronizado(s).`);
+          qc.invalidateQueries({ queryKey: ["notas", classe] });
+          const [cache, pendentes] = await Promise.all([
+            lerCacheNotas(me.id, classe),
+            listarNotasPendentes(me.id, classe),
+          ]);
+          setNotasOffline([...cache, ...pendentes]);
+        } else {
+          setEstadoOffline("online");
+        }
+      } finally {
+        sincronizacaoEmCurso.current = false;
       }
     };
     const aoVoltar = () => { void sincronizar(); };
