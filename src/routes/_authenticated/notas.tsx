@@ -134,10 +134,15 @@ function Notas() {
       }
     };
     const aoVoltar = () => { void sincronizar(); };
+    const ficouOffline = () => setEstadoOffline("offline");
     window.addEventListener("online", aoVoltar);
+    window.addEventListener("offline", ficouOffline);
     if (navigator.onLine) void sincronizar();
     else setEstadoOffline("offline");
-    return () => window.removeEventListener("online", aoVoltar);
+    return () => {
+      window.removeEventListener("online", aoVoltar);
+      window.removeEventListener("offline", ficouOffline);
+    };
   }, [me?.id, classe, qc]);
   useEffect(() => {
     const m: Record<number, Linha> = {};
@@ -154,6 +159,9 @@ function Notas() {
 
   async function guardar() {
     if (!disciplina) return;
+    if (!navigator.onLine && me?.isProfessor && !me.isStaff) {
+      return void toast.error("O lançamento offline para professores ainda não está autorizado: é necessário preservar a validação do tempo de acesso.");
+    }
     const rows = [];
     for (const a of alunosFiltrados) {
       const l = linhas[a.id] ?? vazia;
@@ -204,10 +212,10 @@ function Notas() {
           <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
           <SelectContent>{["1", "2", "3"].map((t) => <SelectItem key={t} value={t}>{t}º Trimestre</SelectItem>)}</SelectContent>
         </Select>
-        <Button onClick={guardar} disabled={!disciplina}>Salvar notas na pauta trimestral</Button>
+        <Button onClick={guardar} disabled={!disciplina || (!navigator.onLine && !!me?.isProfessor && !me.isStaff)}>Salvar notas na pauta trimestral</Button>
       </PageTitle>
       <p className="mb-3 text-sm text-muted-foreground" role="status">
-        {estadoOffline === "offline" ? "Sem ligação — pode guardar notas localmente se os dados desta turma já estiverem carregados. As atribuições em cache podem estar desactualizadas; o servidor validará as permissões ao sincronizar." :
+        {estadoOffline === "offline" ? (me?.isProfessor && !me.isStaff ? "Sem ligação — lançamento offline temporariamente bloqueado para preservar o limite de tempo do professor." : "Sem ligação — pode guardar rascunhos locais com os dados previamente carregados. O servidor validará as permissões ao sincronizar.") :
           estadoOffline === "pendente" ? "Notas guardadas neste dispositivo; aguardam sincronização." :
           estadoOffline === "erro" ? "A sincronização encontrou um erro. As notas continuam guardadas neste dispositivo." :
           "Ligação disponível."}
