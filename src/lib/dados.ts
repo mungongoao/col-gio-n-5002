@@ -34,7 +34,7 @@ export function useMe() {
       await guardarDadosOffline("perfil-acesso:" + userId, {
         profile: { nome: profile.nome, status: profile.status, deleted_at: profile.deleted_at ?? null },
         papeis: papeis.filter((p) => p === "professor"),
-      });
+      }).catch((error) => console.warn("Não foi possível guardar o resumo local do perfil:", error));
       const tem = (p: Papel) => aprovado && papeis.includes(p);
       return {
         id: userId, profile, papeis, aprovado,
