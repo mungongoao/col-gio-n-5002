@@ -112,6 +112,8 @@ function Notas() {
     if (!me?.id) return;
     const sincronizar = async () => {
       if (!navigator.onLine) { setEstadoOffline("offline"); return; }
+      // Não iniciar o contador nem sincronizar enquanto a aplicação está em segundo plano.
+      if (document.visibilityState !== "visible") { setEstadoOffline("pendente"); return; }
       // Ao regressar a ligação, o professor tem de abrir uma sessão válida
       // no servidor antes de sincronizar. O trigger de grades valida novamente
       // autorização, credenciação e tempo em cada gravação.
@@ -146,13 +148,18 @@ function Notas() {
     };
     const aoVoltar = () => { void sincronizar(); };
     const ficouOffline = () => setEstadoOffline("offline");
+    const aoFicarVisivel = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) void sincronizar();
+    };
     window.addEventListener("online", aoVoltar);
     window.addEventListener("offline", ficouOffline);
+    document.addEventListener("visibilitychange", aoFicarVisivel);
     if (navigator.onLine) void sincronizar();
     else setEstadoOffline("offline");
     return () => {
       window.removeEventListener("online", aoVoltar);
       window.removeEventListener("offline", ficouOffline);
+      document.removeEventListener("visibilitychange", aoFicarVisivel);
     };
   }, [me?.id, me?.isProfessor, me?.isStaff, classe, qc]);
   useEffect(() => {
