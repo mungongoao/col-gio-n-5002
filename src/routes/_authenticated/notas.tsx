@@ -146,7 +146,7 @@ function Notas() {
       window.removeEventListener("online", aoVoltar);
       window.removeEventListener("offline", ficouOffline);
     };
-  }, [me?.id, classe, qc]);
+  }, [me?.id, me?.isProfessor, me?.isStaff, classe, qc]);
   useEffect(() => {
     const m: Record<number, Linha> = {};
     for (const a of visiveis) {
