@@ -100,7 +100,7 @@ function Notas() {
     const sincronizar = async () => {
       if (!navigator.onLine) { setEstadoOffline("offline"); return; }
       const resultado = await sincronizarFilaNotas(me.id, async (rows) => {
-        const { error } = await supabase.from("grades").upsert(rows, { onConflict: "student_id,subject_id,trimestre" });
+        const { error } = await supabase.from("grades").upsert(rows as any, { onConflict: "student_id,subject_id,trimestre" });
         return { error };
       });
       if (resultado.erro) {
